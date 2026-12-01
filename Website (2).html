@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hometown Guesser</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --bg:#f3f6f4; --ink:#10261c; --muted:#4b6357; --card:#ffffff; --green:#1f6b45; --green-d:#154d32; --blue:#1b7fc4; --red:#e63946; --line:#d5e0d9; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: Calibri, "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  [hidden] { display: none !important; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 12px 20px; font-weight: 700; background: var(--green); color: #fff; }
+  button:hover:not(:disabled) { background: var(--green-d); }
+  button:disabled { background: #a9b8af; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--green); border: 2px solid var(--green); }
+  button.ghost:hover:not(:disabled) { background: #e3efe8; }
+
+  .screen { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { background: var(--card); border-radius: 18px; padding: 36px; max-width: 560px; width: 100%; box-shadow: 0 8px 30px rgba(16,38,28,.12); }
+  h1 { font-family: Cambria, Georgia, serif; font-size: 2.2rem; margin: 0 0 8px; }
+  p { line-height: 1.5; color: var(--muted); }
+  .row { display: flex; gap: 10px; margin-top: 18px; }
+  .wrap { flex-wrap: wrap; }
+  input[type=text] { flex: 1; font: inherit; padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; min-width: 0; }
+  input[type=text]:focus { outline: none; border-color: var(--green); }
+  .msg { min-height: 1.4em; margin-top: 12px; color: var(--red); font-weight: 600; }
+  .msg.info { color: var(--muted); }
+
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+  .mode { display: flex; gap: 10px; align-items: flex-start; border: 2px solid var(--line); border-radius: 12px; padding: 12px; cursor: pointer; }
+  .mode:has(input:checked) { border-color: var(--green); background: #e8f1ea; }
+  .mode input { margin-top: 4px; accent-color: var(--green); }
+  .mode b { display: block; }
+  .mode small { color: var(--muted); line-height: 1.35; display: block; }
+
+  #game { height: 100%; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--ink); color: #fff; flex-wrap: wrap; }
+  .bar b { font-family: Cambria, Georgia, serif; font-size: 1.1rem; }
+  .bar .stats { display: flex; gap: 18px; font-weight: 700; flex-wrap: wrap; }
+  .bar .warn { color: #ff8a8a; }
+  .panes { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; min-height: 0; }
+  .pane { position: relative; border-radius: 12px; overflow: hidden; background: #cfd9d3; min-height: 0; }
+  .pane .map { position: absolute; inset: 0; }
+  .label { position: absolute; top: 10px; left: 10px; z-index: 500; background: rgba(16,38,28,.88); color: #fff; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: .95rem; max-width: 80%; }
+  .tools { position: absolute; bottom: 12px; left: 12px; z-index: 500; display: flex; gap: 8px; }
+  .tools button { padding: 8px 14px; font-size: .9rem; background: rgba(255,255,255,.95); color: var(--ink); }
+  .actions { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 500; display: flex; gap: 10px; }
+  .actions button { box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .result { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 500; background: #fff; border-radius: 12px; padding: 10px 18px; box-shadow: 0 4px 14px rgba(0,0,0,.25); font-weight: 700; text-align: center; max-width: 92%; }
+  .result .pts { color: var(--green); font-size: 1.25rem; }
+  .result .pen { color: var(--red); font-weight: 600; }
+  .loading { position: absolute; inset: 0; z-index: 600; display: flex; align-items: center; justify-content: center; background: rgba(16,38,28,.75); color: #fff; font-weight: 700; font-size: 1.1rem; text-align: center; padding: 20px; }
+
+  .pin { position: relative; width: 26px; height: 26px; background: var(--red); border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 8px rgba(0,0,0,.55); }
+  .pin::after { content: ""; position: absolute; top: 5px; left: 5px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+
+  .list { margin: 18px 0; padding: 0; list-style: none; }
+  .list li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .big { font-family: Cambria, Georgia, serif; font-size: 3rem; color: var(--green); margin: 6px 0; }
+  .board { margin: 14px 0 6px; padding: 0; list-style: none; counter-reset: rank; }
+  .board li { counter-increment: rank; display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; }
+  .board li::before { content: counter(rank); font-weight: 700; width: 1.6rem; color: var(--muted); }
+  .board li .nm { flex: 1; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .board li.me { background: #e3efe8; outline: 2px solid var(--green); }
+  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .modes { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="start" class="screen">
+  <div class="card">
+    <h1>Hometown Guesser</h1>
+    <p>Type in a town and I’ll drop a random spot somewhere inside it, always on a road or at a house. Study the satellite view, then click where you think the red pin is on the map. The closer you are, the more points you get.</p>
+    <div class="row">
+      <input id="town" type="text" placeholder="Town and state, like Austin, Texas" autocomplete="off">
+      <button id="go">Start</button>
+    </div>
+    <div class="modes">
+      <label class="mode"><input type="radio" name="mode" value="classic" checked><span><b>Classic</b><small>No timer. Take your time.</small></span></label>
+      <label class="mode"><input type="radio" name="mode" value="timed"><span><b>Timed</b><small>30 seconds a round. Every zoom out costs 500 points.</small></span></label>
+    </div>
+    <div id="msg" class="msg"></div>
+    <div class="row" style="margin-top:0"><button id="viewBoard" class="ghost">View this town’s scoreboard</button></div>
+    <p style="font-size:.9rem">Tip: adding the state or country helps it find the right place. Five rounds, 5,000 points each.</p>
+  </div>
+</div>
+
+<div id="game" hidden>
+  <div class="bar">
+    <b id="areaName">Hometown Guesser</b>
+    <div class="stats"><span id="timerInfo" hidden></span><span id="zoomInfo" hidden></span><span id="roundInfo"></span><span id="totalInfo"></span></div>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div id="viewMap" class="map"></div>
+      <div id="loading" class="loading" hidden></div>
+      <div id="viewLabel" class="label">Where is this? Look around</div>
+      <div class="tools">
+        <button id="recenter">Back to the spot</button>
+        <button id="reroll">New spot</button>
+      </div>
+    </div>
+    <div class="pane">
+      <div id="guessMap" class="map"></div>
+      <div class="label">Click the map to place your guess</div>
+      <div id="result" class="result" hidden></div>
+      <div class="actions">
+        <button id="guessBtn" disabled>Guess</button>
+        <button id="nextBtn" hidden>Next round</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="end" class="screen" hidden>
+  <div class="card" style="text-align:center">
+    <h1>Final score</h1>
+    <div class="big" id="finalScore"></div>
+    <p id="finalNote"></p>
+    <ul class="list" id="finalList" style="text-align:left"></ul>
+    <div class="row">
+      <input id="name" type="text" maxlength="20" placeholder="Your name for the scoreboard" autocomplete="off">
+      <button id="saveBtn">Save score</button>
+    </div>
+    <div id="saveMsg" class="msg"></div>
+    <div class="row wrap" style="justify-content:center;margin-top:0">
+      <button id="seeBoard" class="ghost">View scoreboard</button>
+      <button id="again">Play again here</button>
+      <button id="other" class="ghost">Try another town</button>
+    </div>
+  </div>
+</div>
+
+<div id="boardScreen" class="screen" hidden>
+  <div class="card">
+    <h1 id="boardTitle">Scoreboard</h1>
+    <p id="boardMode" style="font-weight:700;margin:0"></p>
+    <ol id="boardList" class="board"></ol>
+    <p id="boardNote"></p>
+    <div class="row wrap">
+      <button id="boardToggle" class="ghost"></button>
+      <button id="boardAgain">Play here</button>
+      <button id="boardOther" class="ghost">Try another town</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ============================================================
+   OPTIONAL: shared scoreboard
+   To let everyone who visits your site share one scoreboard, make a free
+   Firebase Realtime Database and paste its link between the quotes, like
+   "https://your-project-default-rtdb.firebaseio.com"
+   Leave it empty and scores are saved only in this browser.
+   ============================================================ */
+const SCOREBOARD_URL = "";
+
+const ROUNDS = 5, TIME_LIMIT = 30, ZOOM_PENALTY = 500;
+const ROADS = "residential|unclassified|tertiary|secondary|primary|living_street|service|road|trunk";
+const $ = (id) => document.getElementById(id);
+const modeVal = () => document.querySelector("input[name=mode]:checked").value;
+let area = null, round = 0, results = [], target = null, guess = null, answered = false;
+let mode = "classic", busy = false, timerId = null, timeLeft = 0, zoomOuts = 0, lastZoom = 18, counting = false;
+let boardMode = "classic", boardEntry = null;
+let viewMap, guessMap, guessMarker, answerMarker, line, pinMarker;
+
+function show(id) { ["start", "game", "end", "boardScreen"].forEach((s) => { $(s).hidden = s !== id; }); }
+function say(text, info) { $("msg").textContent = text; $("msg").className = "msg" + (info ? " info" : ""); }
+
+/* ---------- Find the town (tries three free search services) ---------- */
+async function getJSON(url, ms) {
+  const c = new AbortController(), timer = setTimeout(() => c.abort(), ms || 8000);
+  try {
+    const r = await fetch(url, { headers: { Accept: "application/json" }, signal: c.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+const OSM_TYPES = { N: "node", W: "way", R: "relation" };
+function boxAround(lat, lon, d) { const dl = d / Math.cos(lat * Math.PI / 180); return [[lat - d, lon - dl], [lat + d, lon + dl]]; }
+
+async function searchNominatim(q) {
+  const list = await getJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&polygon_geojson=1&q=" + encodeURIComponent(q));
+  if (!list.length) return null;
+  const pick = list.find((x) => x.geojson && (x.geojson.type === "Polygon" || x.geojson.type === "MultiPolygon")) || list[0];
+  let polys = [];
+  if (pick.geojson && pick.geojson.type === "Polygon") polys = [pick.geojson.coordinates];
+  else if (pick.geojson && pick.geojson.type === "MultiPolygon") polys = pick.geojson.coordinates;
+  const [s, n, w, e] = pick.boundingbox.map(Number);
+  let bounds = [[s, w], [n, e]];
+  if (!polys.length) bounds = boxAround(Number(pick.lat), Number(pick.lon), 0.015);
+  return { name: pick.display_name, short: pick.name || pick.display_name.split(",")[0], key: pick.osm_type + "_" + pick.osm_id, polys, bounds };
+}
+async function searchPhoton(q) {
+  const j = await getJSON("https://photon.komoot.io/api/?limit=5&q=" + encodeURIComponent(q));
+  const feats = j.features || [];
+  const f = feats.find((x) => x.properties && x.properties.extent) || feats[0];
+  if (!f) return null;
+  const p = f.properties, lon = f.geometry.coordinates[0], lat = f.geometry.coordinates[1];
+  const bounds = p.extent ? [[p.extent[3], p.extent[0]], [p.extent[1], p.extent[2]]] : boxAround(lat, lon, 0.015);
+  const label = [p.name, p.state, p.country].filter(Boolean).join(", ");
+  return { name: label, short: p.name || label, key: (OSM_TYPES[p.osm_type] || "place") + "_" + p.osm_id, polys: [], bounds };
+}
+async function searchMeteo(q) {
+  const parts = q.split(",");
+  const j = await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name=" + encodeURIComponent(parts[0].trim()));
+  const list = j.results || [];
+  if (!list.length) return null;
+  const region = (parts[1] || "").trim().toLowerCase();
+  const f = (region && list.find((x) => [x.admin1, x.country, x.country_code].some((s) => s && s.toLowerCase().includes(region)))) || list[0];
+  const label = [f.name, f.admin1, f.country].filter(Boolean).join(", ");
+  return { name: label, short: f.name, key: "om_" + f.id, polys: [], bounds: boxAround(f.latitude, f.longitude, 0.02) };
+}
+async function findTown(q) {
+  const tries = [["Nominatim", searchNominatim], ["Photon", searchPhoton], ["Open-Meteo", searchMeteo]];
+  let heard = false;
+  const errs = [];
+  for (const [name, fn] of tries) {
+    try {
+      const town = await fn(q);
+      heard = true;
+      if (town) return town;
+    } catch (e) { errs.push(name + ": " + (e.name === "AbortError" ? "timed out" : e.message)); }
+  }
+  if (heard) return null;
+  throw new Error("Couldn’t reach the search services (" + errs.join("; ") + ")");
+}
+
+/* ---------- Random spot inside the town ---------- */
+function inRing(x, y, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function inPoly(x, y, poly) {
+  if (!inRing(x, y, poly[0])) return false;
+  for (let k = 1; k < poly.length; k++) if (inRing(x, y, poly[k])) return false;
+  return true;
+}
+const insideTown = (p) => !area.polys.length || area.polys.some((poly) => inPoly(p[1], p[0], poly));
+function randomPoint() {
+  const [[s, w], [n, e]] = area.bounds;
+  for (let i = 0; i < 3000; i++) {
+    const lat = s + Math.random() * (n - s), lon = w + Math.random() * (e - w);
+    if (area.polys.length === 0 || insideTown([lat, lon])) return [lat, lon];
+  }
+  return [(s + n) / 2, (w + e) / 2];
+}
+
+/* Only spots on a road or at a house. One request to OpenStreetMap (Overpass)
+   checks a big batch of random points and keeps the ones near a road or building,
+   snapped onto the road or house corner. Woods and water never get picked.
+   The spots are kept in a pool and refilled in the background, so new rounds start instantly. */
+let pool = [], poolKey = null, filling = null;
+async function postOverpass(q) {
+  const urls = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+  let last = new Error("overpass");
+  for (const u of urls) {
+    const c = new AbortController(), timer = setTimeout(() => c.abort(), 12000);
+    try {
+      const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q), signal: c.signal });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } catch (e) { last = e; } finally { clearTimeout(timer); }
+  }
+  throw last;
+}
+async function overpassBatch() {
+  const cands = [];
+  for (let i = 0; i < 24; i++) cands.push(randomPoint());
+  const parts = cands.map(([la, lo]) => {
+    const at = la.toFixed(6) + "," + lo.toFixed(6);
+    return 'way(around:70,' + at + ')["building"];way(around:70,' + at + ')["highway"~"^(' + ROADS + ')$"];';
+  }).join("");
+  const j = await postOverpass("[out:json][timeout:20];(" + parts + ");out geom 800;");
+  const pts = [];
+  (j.elements || []).forEach((w) => (w.geometry || []).forEach((g) => pts.push([g.lat, g.lon])));
+  const spots = [];
+  for (const c of cands) {
+    let best = null, bd = 70;
+    for (const p of pts) { const d = dist(c, p); if (d < bd) { bd = d; best = p; } }
+    if (best && insideTown(best) && !spots.some((s) => dist(s, best) < 150)) spots.push(best);
+  }
+  return spots;
+}
+function refill() {
+  if (filling) return filling;
+  const key = area.key;
+  const p = (async () => {
+    for (let i = 0; i < 3 && pool.length < 8; i++) {
+      try {
+        const spots = await overpassBatch();
+        if (key !== poolKey) return;
+        spots.sort(() => Math.random() - 0.5).forEach((s) => pool.push({ pos: s, verified: true }));
+      } catch (err) { if (i >= 1) break; }
+    }
+  })();
+  filling = p;
+  p.finally(() => { if (filling === p) filling = null; });
+  return p;
+}
+function warmTiles(pos) {
+  const z = 18, n = 2 ** z, r = pos[0] * Math.PI / 180;
+  const x = Math.floor((pos[1] + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const im = new Image();
+    im.src = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + (y + dy) + "/" + (x + dx);
+  }
+}
+async function getSpot() {
+  if (poolKey !== area.key) { pool = []; poolKey = area.key; filling = null; }
+  if (!pool.length) await refill();
+  if (!pool.length) return { pos: randomPoint(), verified: false };
+  const s = pool.shift();
+  if (pool.length < 3) refill();
+  if (pool[0]) warmTiles(pool[0].pos);
+  return s;
+}
+
+/* ---------- Distance and score ---------- */
+function dist(a, b) {
+  const R = 6371000, t = Math.PI / 180, dLat = (b[0] - a[0]) * t, dLon = (b[1] - a[1]) * t;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * t) * Math.cos(b[0] * t) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmt = (m) => (m < 1000 ? Math.round(m) + " m" : (m / 1609.34).toFixed(2) + " mi (" + (m / 1000).toFixed(2) + " km)");
+function score(m) {
+  const diag = Math.min(60000, Math.max(3000, dist(area.bounds[0], area.bounds[1])));
+  return Math.round(5000 * Math.exp((-10 * m) / diag));
+}
+const total = () => results.reduce((a, r) => a + r.pts, 0);
+
+/* ---------- Maps ---------- */
+const pinIcon = () => L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [26, 26], iconAnchor: [13, 31] });
+function setupMaps() {
+  if (viewMap) return;
+  viewMap = L.map("viewMap", { minZoom: 16, maxZoom: 19, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false });
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 18, maxZoom: 19, keepBuffer: 4, attribution: "Imagery © Esri" }).addTo(viewMap);
+  viewMap.on("zoomend", () => {
+    if (!counting) return;
+    const z = viewMap.getZoom();
+    if (z < lastZoom) { zoomOuts++; paintZoom(); }
+    lastZoom = z;
+  });
+  guessMap = L.map("guessMap");
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Map © Esri, HERE, Garmin, OpenStreetMap contributors" }).addTo(guessMap);
+  guessMap.on("click", (e) => {
+    if (answered || busy) return;
+    guess = [e.latlng.lat, e.latlng.lng];
+    if (guessMarker) guessMarker.setLatLng(e.latlng);
+    else guessMarker = L.circleMarker(e.latlng, { radius: 9, color: "#fff", weight: 3, fillColor: "#1b7fc4", fillOpacity: 1 }).addTo(guessMap);
+    $("guessBtn").disabled = false;
+  });
+}
+function placeView() {
+  counting = false;
+  viewMap.invalidateSize();
+  viewMap.setView(target, 18, { animate: false });
+  lastZoom = viewMap.getZoom();
+  if (pinMarker) pinMarker.setLatLng(target);
+  else pinMarker = L.marker(target, { icon: pinIcon(), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(viewMap);
+  counting = mode === "timed" && !answered;
+}
+
+/* ---------- Timer and zoom penalty (Timed mode) ---------- */
+function paintTimer() { const el = $("timerInfo"); el.textContent = "Time: " + timeLeft + "s"; el.className = timeLeft <= 10 ? "warn" : ""; }
+function paintZoom() { $("zoomInfo").textContent = "Zoom-outs: " + zoomOuts + " (−" + (zoomOuts * ZOOM_PENALTY) + ")"; }
+function stopTimer() { clearInterval(timerId); timerId = null; }
+function startTimer() {
+  stopTimer();
+  timeLeft = TIME_LIMIT;
+  paintTimer();
+  timerId = setInterval(() => {
+    timeLeft--;
+    paintTimer();
+    if (timeLeft <= 0) { stopTimer(); submit(true); }
+  }, 1000);
+}
+
+/* ---------- Game flow ---------- */
+async function nextRound() {
+  round++;
+  answered = false; guess = null; counting = false; zoomOuts = 0;
+  stopTimer();
+  $("guessBtn").disabled = true; $("guessBtn").hidden = false; $("nextBtn").hidden = true; $("result").hidden = true;
+  [guessMarker, answerMarker, line].forEach((l) => { if (l) guessMap.removeLayer(l); });
+  guessMarker = answerMarker = line = null;
+  const timed = mode === "timed";
+  $("timerInfo").hidden = !timed; $("zoomInfo").hidden = !timed; $("reroll").hidden = timed;
+  if (timed) { $("timerInfo").textContent = "Time: " + TIME_LIMIT + "s"; $("timerInfo").className = ""; paintZoom(); }
+  $("roundInfo").textContent = "Round " + round + " of " + ROUNDS;
+  $("totalInfo").textContent = "Score: " + total().toLocaleString();
+  guessMap.invalidateSize();
+  guessMap.fitBounds(area.bounds);
+  busy = true;
+  if (!pool.length || poolKey !== area.key) { $("loading").textContent = "Finding spots with a road or house…"; $("loading").hidden = false; }
+  const s = await getSpot();
+  target = s.pos;
+  $("viewLabel").textContent = s.verified ? "Where is this? Look around" : "Where is this? (couldn’t check for roads this round)";
+  viewMap.setMinZoom(timed ? 14 : 16);
+  placeView();
+  $("loading").hidden = true;
+  busy = false;
+  setTimeout(() => guessMap.invalidateSize(), 150);
+  if (timed) startTimer();
+}
+
+async function start() {
+  const q = $("town").value.trim();
+  if (!q) { say("Type a town first."); return; }
+  mode = modeVal();
+  say("Looking up " + q + "…", true);
+  $("go").disabled = true;
+  try {
+    const found = await findTown(q);
+    if (!found) { say("I couldn’t find that place. Try adding the state or country."); return; }
+    area = found;
+    $("areaName").textContent = found.name.split(",").slice(0, 2).join(",");
+    results = []; round = 0;
+    show("game");
+    setupMaps();
+    say("");
+    await nextRound();
+  } catch (err) {
+    say(err.message || "The search didn’t work. Check your internet connection and try again.");
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+function submit(timedOut) {
+  if (answered || busy) return;
+  if (!guess && !timedOut) return;
+  answered = true; counting = false;
+  stopTimer();
+  answerMarker = L.circleMarker(target, { radius: 9, color: "#fff", weight: 3, fillColor: "#2e9e5b", fillOpacity: 1 }).addTo(guessMap);
+  let d = null, base = 0;
+  if (guess) {
+    d = dist(guess, target);
+    base = score(d);
+    line = L.polyline([guess, target], { color: "#e63946", weight: 3, dashArray: "6 6" }).addTo(guessMap);
+    guessMap.fitBounds(L.latLngBounds([guess, target]).pad(0.4), { maxZoom: 17 });
+  } else {
+    guessMap.setView(target, 16);
+  }
+  const penalty = mode === "timed" ? Math.min(base, zoomOuts * ZOOM_PENALTY) : 0;
+  const pts = base - penalty;
+  results.push({ d, pts, penalty });
+  const res = $("result");
+  res.innerHTML = "";
+  const l1 = document.createElement("div"), l3 = document.createElement("div");
+  l1.textContent = guess ? "You were " + fmt(d) + " away" : "Time’s up! No guess placed";
+  res.appendChild(l1);
+  if (penalty > 0) {
+    const l2 = document.createElement("div");
+    l2.className = "pen";
+    l2.textContent = "Zoom penalty: −" + penalty.toLocaleString() + " (" + zoomOuts + " zoom-out" + (zoomOuts === 1 ? "" : "s") + ")";
+    res.appendChild(l2);
+  }
+  l3.className = "pts"; l3.textContent = "+" + pts.toLocaleString() + " points";
+  res.appendChild(l3);
+  res.hidden = false;
+  $("guessBtn").hidden = true;
+  $("nextBtn").hidden = false;
+  $("nextBtn").textContent = round >= ROUNDS ? "See results" : "Next round";
+  $("totalInfo").textContent = "Score: " + total().toLocaleString();
+}
+
+function finish() {
+  const t = total();
+  $("finalScore").textContent = t.toLocaleString() + " / " + (ROUNDS * 5000).toLocaleString();
+  $("finalNote").textContent = t > 20000 ? "You really know this place." : t > 12000 ? "Nice work. You know your way around." : t > 5000 ? "Not bad. A few more rounds and you’ll be a local." : "Tricky one. Try it again and look for landmarks.";
+  $("finalList").innerHTML = "";
+  results.forEach((r, i) => {
+    const li = document.createElement("li");
+    const a = document.createElement("span"), b = document.createElement("b");
+    a.textContent = "Round " + (i + 1) + ": " + (r.d == null ? "no guess" : fmt(r.d) + " away") + (r.penalty ? " (−" + r.penalty + " zoom)" : "");
+    b.textContent = r.pts.toLocaleString() + " pts";
+    li.append(a, b);
+    $("finalList").appendChild(li);
+  });
+  try { $("name").value = localStorage.getItem("hg_name") || ""; } catch (e) {}
+  $("saveBtn").disabled = false;
+  $("saveMsg").textContent = "";
+  show("end");
+}
+
+/* ---------- Scoreboard ---------- */
+async function loadScores(key, m) {
+  if (SCOREBOARD_URL) {
+    const r = await fetch(SCOREBOARD_URL.replace(/\/$/, "") + "/scores/" + key + "/" + m + ".json?orderBy=%22score%22&limitToLast=10");
+    if (!r.ok) throw new Error("board");
+    const o = await r.json();
+    return o ? Object.values(o) : [];
+  }
+  try { return JSON.parse(localStorage.getItem("hg_scores_" + key + "_" + m) || "[]"); } catch (e) { return []; }
+}
+async function saveScore(entry) {
+  if (SCOREBOARD_URL) {
+    const r = await fetch(SCOREBOARD_URL.replace(/\/$/, "") + "/scores/" + area.key + "/" + entry.mode + ".json", { method: "POST", body: JSON.stringify(entry) });
+    if (!r.ok) throw new Error("save");
+    return;
+  }
+  const k = "hg_scores_" + area.key + "_" + entry.mode;
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) {}
+  list.push(entry);
+  list.sort((a, b) => b.score - a.score);
+  localStorage.setItem(k, JSON.stringify(list.slice(0, 100)));
+}
+const sameEntry = (a, b) => b && a.t === b.t && a.name === b.name && a.score === b.score;
+async function showBoard(m, entry) {
+  boardMode = m; boardEntry = entry || null;
+  show("boardScreen");
+  $("boardTitle").textContent = (area.short || area.name) + " scoreboard";
+  $("boardMode").textContent = m === "timed" ? "Timed mode" : "Classic mode";
+  $("boardToggle").textContent = "Show " + (m === "timed" ? "Classic" : "Timed") + " scores";
+  $("boardList").innerHTML = "";
+  $("boardNote").textContent = "Loading…";
+  try {
+    const list = (await loadScores(area.key, m)).sort((a, b) => b.score - a.score).slice(0, 10);
+    list.forEach((e) => {
+      const li = document.createElement("li");
+      const nm = document.createElement("span"), sc = document.createElement("b");
+      nm.className = "nm"; nm.textContent = e.name;
+      sc.textContent = Number(e.score).toLocaleString();
+      li.append(nm, sc);
+      if (sameEntry(e, entry)) li.className = "me";
+      $("boardList").appendChild(li);
+    });
+    let note = list.length ? (SCOREBOARD_URL ? "All-time top 10 for this town." : "Saved on this device only. Add a Firebase link in the code to share scores with everyone.") : "No scores yet. Be the first!";
+    if (entry && !list.some((e) => sameEntry(e, entry))) note = "You scored " + entry.score.toLocaleString() + ", which isn’t in the top 10 yet. " + note;
+    $("boardNote").textContent = note;
+  } catch (err) {
+    $("boardNote").textContent = "Couldn’t load the scoreboard. Check your connection and try again.";
+  }
+}
+
+/* ---------- Buttons ---------- */
+$("go").onclick = start;
+$("town").addEventListener("keydown", (e) => { if (e.key === "Enter") start(); });
+$("recenter").onclick = () => { if (!busy && target) placeView(); };
+$("reroll").onclick = async () => {
+  if (answered || busy) return;
+  busy = true;
+  if (!pool.length || poolKey !== area.key) { $("loading").textContent = "Finding spots with a road or house…"; $("loading").hidden = false; }
+  const s = await getSpot();
+  target = s.pos;
+  placeView();
+  $("loading").hidden = true;
+  busy = false;
+};
+$("guessBtn").onclick = () => submit(false);
+$("nextBtn").onclick = () => { if (round >= ROUNDS) finish(); else nextRound(); };
+$("again").onclick = () => { results = []; round = 0; show("game"); nextRound(); };
+$("other").onclick = () => { show("start"); $("town").focus(); };
+$("saveBtn").onclick = async () => {
+  const name = ($("name").value.trim() || "Player").slice(0, 20);
+  try { localStorage.setItem("hg_name", name); } catch (e) {}
+  const entry = { name, score: total(), mode, t: Date.now() };
+  $("saveBtn").disabled = true;
+  try {
+    await saveScore(entry);
+    await showBoard(mode, entry);
+  } catch (err) {
+    $("saveMsg").textContent = "Couldn’t save to the scoreboard. Check your connection and try again.";
+    $("saveBtn").disabled = false;
+  }
+};
+$("seeBoard").onclick = () => showBoard(mode, null);
+$("viewBoard").onclick = async () => {
+  const q = $("town").value.trim();
+  if (!q) { say("Type a town first."); return; }
+  mode = modeVal();
+  say("Looking up " + q + "…", true);
+  try {
+    const found = await findTown(q);
+    if (!found) { say("I couldn’t find that place. Try adding the state or country."); return; }
+    area = found;
+    say("");
+    await showBoard(mode, null);
+  } catch (err) {
+    say(err.message || "The search didn’t work. Check your internet connection and try again.");
+  }
+};
+$("boardToggle").onclick = () => { mode = boardMode === "timed" ? "classic" : "timed"; showBoard(mode, null); };
+$("boardAgain").onclick = () => {
+  results = []; round = 0;
+  $("areaName").textContent = area.name.split(",").slice(0, 2).join(",");
+  show("game"); setupMaps(); nextRound();
+};
+$("boardOther").onclick = () => { show("start"); $("town").focus(); };
+</script>
+</body>
+</html>
